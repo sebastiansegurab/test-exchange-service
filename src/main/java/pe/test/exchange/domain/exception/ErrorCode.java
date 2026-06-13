@@ -1,0 +1,12 @@
+package pe.test.exchange.domain.exception;
+
+public enum ErrorCode {
+
+    INVALID_REQUEST,
+    BUSINESS_RULE_VIOLATION,
+    INVALID_CONFIGURATION,
+    EXTERNAL_SERVICE_LIMIT_EXCEEDED,
+    EXTERNAL_SERVICE_UNAVAILABLE,
+    INTERNAL_SERVER_ERROR
+
+}

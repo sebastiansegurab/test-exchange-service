@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: test-exchange-service
+  datasource:
+    url: jdbc:h2:mem:testdb
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: password
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+  cloud:
+    openfeign:
+      client:
+        config:
+          exchangeRateApi:
+            connectTimeout: 3000
+            readTimeout: 5000
+
+exchange-rate:
+  api:
+    base-url: https://v6.exchangerate-api.com/v6
+    key: 692a20106d978a0d6e7b2c4b
+
+logging:
+  level:
+    pe.test.exchange: INFO
+    feign: DEBUG
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      exchangeRateApi:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 3
+
+        ignoreExceptions:
+          - pe.test.exchange.infrastructure.external.exception.ExternalApiBusinessException
+
+  timelimiter:
+    instances:
+      exchangeRateApi:
+        timeoutDuration: 5s
+
+#Abre http://localhost:8080/h2-console

@@ -1,0 +1,252 @@
+openapi: 3.0.3
+
+info:
+  title: Exchange Service API
+  description: |
+    Servicio de conversión de monedas. Permite convertir un monto de una moneda origen
+    a una moneda destino usando tasas de cambio en tiempo real obtenidas de ExchangeRate-API.
+    Cada operación exitosa queda registrada en base de datos.
+  version: 0.0.1-SNAPSHOT
+  contact:
+    name: pe.test
+
+servers:
+  - url: http://localhost:8080
+
+tags:
+  - name: Conversión de monedas
+    description: Operaciones de tipo de cambio y conversión
+
+paths:
+  /api/exchange:
+    post:
+      tags:
+        - Conversión de monedas
+      summary: Convertir monto entre monedas
+      description: |
+        Convierte un monto de una moneda origen a una moneda destino.
+        Obtiene el tipo de cambio en tiempo real desde el proveedor externo ExchangeRate-API
+        y persiste el registro de la operación. Si el proveedor externo no está disponible,
+        el circuit breaker puede devolver un error 502.
+      operationId: convertCurrency
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CurrencyConversionRequest'
+            examples:
+              usd_a_pen:
+                summary: Conversión USD → PEN
+                value:
+                  monto: 100.00
+                  monedaOrigen: "USD"
+                  monedaDestino: "PEN"
+              eur_a_usd:
+                summary: Conversión EUR → USD
+                value:
+                  monto: 250.50
+                  monedaOrigen: "EUR"
+                  monedaDestino: "USD"
+      responses:
+        '200':
+          description: Conversión realizada exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrencyConversionResponse'
+              example:
+                monto: 100.00
+                montoConvertido: 375.00
+                monedaOrigen: "USD"
+                monedaDestino: "PEN"
+                tipoCambio: 3.75
+        '400':
+          description: Solicitud inválida — campos faltantes, formato incorrecto o valores fuera de rango
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                campo_faltante:
+                  summary: Campo obligatorio ausente
+                  value:
+                    codigo: "INVALID_REQUEST"
+                    mensaje: "La solicitud enviada no es válida."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles:
+                      monto: "El monto es obligatorio."
+                monto_negativo:
+                  summary: Monto no positivo
+                  value:
+                    codigo: "INVALID_REQUEST"
+                    mensaje: "La solicitud enviada no es válida."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles:
+                      monto: "El monto debe ser mayor que cero."
+                moneda_en_blanco:
+                  summary: Moneda origen en blanco
+                  value:
+                    codigo: "INVALID_REQUEST"
+                    mensaje: "La solicitud enviada no es válida."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles:
+                      monedaOrigen: "La moneda de origen es obligatoria."
+                json_malformado:
+                  summary: JSON malformado
+                  value:
+                    codigo: "INVALID_REQUEST"
+                    mensaje: "La solicitud enviada no es válida."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles:
+                      request: "El cuerpo de la solicitud es inválido."
+        '422':
+          description: Moneda no soportada por el proveedor externo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                codigo: "BUSINESS_RULE_VIOLATION"
+                mensaje: "No es posible realizar la operación solicitada."
+                fechaHora: "2025-06-13T10:30:00"
+                detalles: null
+        '429':
+          description: Cuota del proveedor externo excedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                codigo: "EXTERNAL_SERVICE_LIMIT_EXCEEDED"
+                mensaje: "El servicio no se encuentra disponible temporalmente."
+                fechaHora: "2025-06-13T10:30:00"
+                detalles: null
+        '502':
+          description: Proveedor externo no disponible o mal configurado (API key inválida, cuenta inactiva, circuit breaker abierto)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                servicio_caido:
+                  summary: Servicio externo caído
+                  value:
+                    codigo: "EXTERNAL_SERVICE_UNAVAILABLE"
+                    mensaje: "El servicio de tipo de cambio no se encuentra disponible."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles: null
+                configuracion_invalida:
+                  summary: API key o cuenta inactiva
+                  value:
+                    codigo: "INVALID_CONFIGURATION"
+                    mensaje: "Se produjo un error de configuración en un servicio externo."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles: null
+                circuit_breaker:
+                  summary: Circuit breaker abierto
+                  value:
+                    codigo: "EXTERNAL_SERVICE_UNAVAILABLE"
+                    mensaje: "El servicio se encuentra temporalmente no disponible."
+                    fechaHora: "2025-06-13T10:30:00"
+                    detalles: null
+        '500':
+          description: Error interno inesperado del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                codigo: "INTERNAL_SERVER_ERROR"
+                mensaje: "Ocurrió un error inesperado."
+                fechaHora: "2025-06-13T10:30:00"
+                detalles: null
+
+components:
+  schemas:
+
+    CurrencyConversionRequest:
+      type: object
+      required:
+        - monto
+        - monedaOrigen
+        - monedaDestino
+      properties:
+        monto:
+          type: number
+          format: decimal
+          description: Monto a convertir. Debe ser mayor que cero.
+          exclusiveMinimum: 0
+          example: 100.00
+        monedaOrigen:
+          type: string
+          description: Código ISO 4217 de la moneda de origen (ej. USD, PEN, EUR).
+          minLength: 1
+          example: "USD"
+        monedaDestino:
+          type: string
+          description: Código ISO 4217 de la moneda de destino (ej. PEN, EUR, GBP).
+          minLength: 1
+          example: "PEN"
+
+    CurrencyConversionResponse:
+      type: object
+      properties:
+        monto:
+          type: number
+          format: decimal
+          description: Monto original enviado en la solicitud.
+          example: 100.00
+        montoConvertido:
+          type: number
+          format: decimal
+          description: Monto resultante tras aplicar el tipo de cambio.
+          example: 375.00
+        monedaOrigen:
+          type: string
+          description: Código ISO 4217 de la moneda de origen.
+          example: "USD"
+        monedaDestino:
+          type: string
+          description: Código ISO 4217 de la moneda de destino.
+          example: "PEN"
+        tipoCambio:
+          type: number
+          format: decimal
+          description: Tipo de cambio aplicado en la operación (monedaDestino / monedaOrigen).
+          example: 3.75
+
+    ErrorResponse:
+      type: object
+      properties:
+        codigo:
+          type: string
+          description: Código interno del error.
+          enum:
+            - INVALID_REQUEST
+            - BUSINESS_RULE_VIOLATION
+            - INVALID_CONFIGURATION
+            - EXTERNAL_SERVICE_LIMIT_EXCEEDED
+            - EXTERNAL_SERVICE_UNAVAILABLE
+            - INTERNAL_SERVER_ERROR
+          example: "INVALID_REQUEST"
+        mensaje:
+          type: string
+          description: Descripción legible del error.
+          example: "La solicitud enviada no es válida."
+        fechaHora:
+          type: string
+          format: date-time
+          description: Fecha y hora en que ocurrió el error (ISO 8601).
+          example: "2025-06-13T10:30:00"
+        detalles:
+          type: object
+          nullable: true
+          description: |
+            Mapa de campo → mensaje de error. Presente únicamente en errores de validación (400).
+            Null en los demás casos.
+          additionalProperties:
+            type: string
+          example:
+            monto: "El monto es obligatorio."
+            monedaOrigen: "La moneda de origen es obligatoria."
